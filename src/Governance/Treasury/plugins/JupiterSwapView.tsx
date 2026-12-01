@@ -12,20 +12,18 @@ import {
 } from "@solana/web3.js";
 
 import {
+  Avatar,
+  Collapse,
+  Stack,
   Typography,
   Button,
-  Grid,
   Box,
   Tooltip,
   DialogTitle,
   Dialog,
   DialogContent,
-  DialogContentText,
-  DialogActions,
   MenuItem,
   TextField,
-  FormControl,
-  InputAdornment,
   IconButton,
   Switch,
   FormControlLabel,
@@ -38,6 +36,9 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { WalletError } from "@solana/wallet-adapter-base";
 import { useSnackbar } from "notistack";
 
+import SwapVertIcon from "@mui/icons-material/SwapVert";
+import AccountBalanceWalletOutlinedIcon from "@mui/icons-material/AccountBalanceWalletOutlined";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import SwapHorizIcon from "@mui/icons-material/SwapHoriz";
 import SettingsIcon from "@mui/icons-material/Settings";
 import CloseIcon from "@mui/icons-material/Close";
@@ -183,6 +184,14 @@ export default function JupiterSwapView(props: any) {
 
   const [quoteSummary, setQuoteSummary] = React.useState<any>(null);
   const [loadingQuote, setLoadingQuote] = React.useState(false);
+  const [building, setBuilding] = React.useState(false);
+  const [settingsOpen, setSettingsOpen] = React.useState(false);
+  const quoteGeneration = React.useRef(0);
+  React.useEffect(() => {
+    quoteGeneration.current++;
+    setQuoteSummary(null);
+    setLoadingQuote(false);
+  }, [inputMint, outputMint, customOutputMint, outputMintMode, uiAmount, slippageBps, onlyDirectRoutes, wrapUnwrapSol, governanceNativeWallet, open]);
 
   const onError = useCallback(
     (error: WalletError) => {
@@ -198,6 +207,7 @@ export default function JupiterSwapView(props: any) {
     if (handleCloseExtMenu) handleCloseExtMenu();
   };
   const handleCloseDialog = () => {
+    if (building) return;
     setOpen(false);
     if (handleCloseExtMenu) handleCloseExtMenu();
   };
@@ -258,7 +268,7 @@ export default function JupiterSwapView(props: any) {
     return () => {
       cancelled = true;
     };
-  }, [governanceNativeWallet, inputMint, open]);
+  }, [governanceNativeWallet, open]);
 
   // ---- your existing chunk + simulate pattern (no ALT support here) ----
   const chunkInstructions = (instructions: TransactionInstruction[], chunkSize: number) => {
@@ -326,6 +336,7 @@ export default function JupiterSwapView(props: any) {
     return;
   }
 
+  const generation = ++quoteGeneration.current;
   setLoadingQuote(true);
   setQuoteSummary(null);
 
@@ -357,6 +368,7 @@ export default function JupiterSwapView(props: any) {
     const outAmountRaw = Number(quote.outAmount || 0);
     const outUi = outAmountRaw / Math.pow(10, outDec);
 
+    if (generation !== quoteGeneration.current) return;
     setQuoteSummary({
       quote,
       inDec,
@@ -376,7 +388,7 @@ export default function JupiterSwapView(props: any) {
     console.error(e);
     enqueueSnackbar(`Quote failed: ${e?.message || "unknown error"}`, { variant: "error" });
   } finally {
-    setLoadingQuote(false);
+    if (generation === quoteGeneration.current) setLoadingQuote(false);
   }
 };
 
@@ -386,24 +398,24 @@ const splitJupiterInstructions = (swapIxs: any) => {
   const cleanupIxs: TransactionInstruction[] = [];
 
   if (swapIxs.tokenLedgerInstruction) {
-    setupIxs.push(decodeJupIx(swapIxs.tokenLedgerInstruction));
+    setupIxs.push(decodeJupIx(swapIxs.tokenLedgerInstruction, governanceNativeWallet));
   }
 
   (swapIxs.computeBudgetInstructions || []).forEach((ix: any) =>
-    setupIxs.push(decodeJupIx(ix))
+    setupIxs.push(decodeJupIx(ix, governanceNativeWallet))
   );
 
   (swapIxs.setupInstructions || []).forEach((ix: any) =>
-    setupIxs.push(decodeJupIx(ix))
+    setupIxs.push(decodeJupIx(ix, governanceNativeWallet))
   );
 
   if (swapIxs.swapInstruction) {
-    swapIxsOnly.push(decodeJupIx(swapIxs.swapInstruction));
+    swapIxsOnly.push(decodeJupIx(swapIxs.swapInstruction, governanceNativeWallet));
   }
 
   // ⛔ cleanup is optional — include only if you want
   if (swapIxs.cleanupInstruction) {
-    cleanupIxs.push(decodeJupIx(swapIxs.cleanupInstruction));
+    cleanupIxs.push(decodeJupIx(swapIxs.cleanupInstruction, governanceNativeWallet));
   }
 
   return { setupIxs, swapIxsOnly, cleanupIxs };
@@ -416,6 +428,7 @@ const splitJupiterInstructions = (swapIxs: any) => {
       return;
     }
 
+    setBuilding(true);
     try {
       const quoteResponse = quoteSummary.quote;
 
@@ -497,8 +510,56 @@ const splitJupiterInstructions = (swapIxs: any) => {
     } catch (e: any) {
       console.error(e);
       enqueueSnackbar(`Failed to build swap: ${e?.message || "unknown error"}`, { variant: "error" });
+    } finally {
+      setBuilding(false);
     }
   };
+
+  const sellToken = walletTokenOptions.find(token => token.mint === inputMint);
+  const buyMint = normalizeMintInput(outputMintMode === "custom" ? customOutputMint : outputMint);
+  const buyToken = walletTokenOptions.find(token => token.mint === buyMint);
+  const sellSymbol = sellToken?.symbol || shortMintLabel(inputMint);
+  const buySymbol = buyToken?.symbol || shortMintLabel(buyMint);
+  const amount = Number(uiAmount);
+  const insufficientBalance = !!sellToken && amount > sellToken.balanceUi;
+  const validPair = isPk(inputMint) && isPk(buyMint) && inputMint !== buyMint;
+  const canQuote = validPair && Number.isFinite(amount) && amount > 0 && !insufficientBalance;
+  const locked = loadingQuote || building;
+  const setPortion = (portion: number) => {
+    if (!sellToken) return;
+    // Leave native SOL for account creation and execution fees.
+    const available = Math.max(0, sellToken.balanceUi - (sellToken.isSol ? 0.01 : 0));
+    setUiAmount((Math.floor(available * portion * 10 ** sellToken.decimals) / 10 ** sellToken.decimals).toFixed(sellToken.decimals).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1') || '0');
+  };
+  const reversePair = () => {
+    if (!buyToken || buyToken.balanceUi <= 0) return;
+    setOutputMint(inputMint);setOutputMintMode('select');setInputMint(buyMint);setUiAmount('');
+  };
+  const tokenSelect = (side: 'sell' | 'buy') => {
+    const token = side === 'sell' ? sellToken : buyToken;
+    return <TextField select variant="standard" disabled={locked || loadingWalletTokenOptions}
+      value={side === 'sell' ? (sellToken ? inputMint : '') : outputMintMode === 'custom' ? '__custom__' : outputMint}
+      SelectProps={{displayEmpty:true, IconComponent:ExpandMoreIcon, renderValue:()=><Stack direction="row" spacing={1} alignItems="center">
+        <Avatar src={token?.logoURI} sx={{width:28,height:28,bgcolor:'#34434e',fontSize:14}}>{(side === 'sell' ? sellSymbol : buySymbol || '?').slice(0,1)}</Avatar>
+        <Typography sx={{fontWeight:700,fontSize:{xs:16,sm:20},maxWidth:130,overflow:'hidden',textOverflow:'ellipsis'}}>{side === 'sell' ? sellSymbol : buySymbol || 'Select token'}</Typography>
+      </Stack>}}
+      InputProps={{disableUnderline:true}}
+      inputProps={{'aria-label':side === 'sell' ? 'Sell token' : 'Buy token'}}
+      sx={{minWidth:150,bgcolor:'#222d39',borderRadius:8,px:1.75,py:1,'& .MuiSelect-select':{py:0.25,display:'flex',alignItems:'center'}}}
+      onChange={event=>{
+        if(side === 'sell')setInputMint(event.target.value);
+        else if(event.target.value === '__custom__')setOutputMintMode('custom');
+        else {setOutputMintMode('select');setOutputMint(event.target.value);}
+      }}>
+      <MenuItem value="">{loadingWalletTokenOptions ? 'Loading tokens…' : 'Select token'}</MenuItem>
+      {walletTokenOptions.filter(option=>side === 'buy' || option.balanceUi>0).map(option=><MenuItem key={option.mint} value={option.mint}>
+        <Avatar src={option.logoURI} sx={{width:24,height:24,mr:1}}>{option.symbol.slice(0,1)}</Avatar>{formatWalletTokenOptionLabel(option)}
+      </MenuItem>)}
+      {side === 'buy' && <MenuItem value="__custom__">Custom mint / SOL</MenuItem>}
+    </TextField>;
+  };
+  const cardSx = {p:{xs:2,sm:2.5},borderRadius:'24px',border:'1px solid #25313b'};
+  const primaryLabel = building ? 'Building proposal…' : loadingQuote ? 'Finding a route…' : !Number.isFinite(amount) || amount<=0 ? 'Enter an amount' : insufficientBalance ? 'Insufficient balance' : !buyMint ? 'Select a token' : inputMint===buyMint ? 'Select different tokens' : !validPair ? 'Enter a valid mint' : quoteSummary ? 'Create Swap Proposal' : 'Get quote';
 
   return (
     <>
@@ -515,161 +576,79 @@ const splitJupiterInstructions = (swapIxs: any) => {
         fullWidth
         maxWidth="sm"
         open={open}
-        onClose={handleClose}
+        aria-labelledby="jup-swap-dialog"
+        onClose={building ? undefined : handleClose}
         PaperProps={{
           style: {
-            background: "#13151C",
+            background: "#0c1114",
             border: "1px solid rgba(255,255,255,0.05)",
             borderTop: "1px solid rgba(255,255,255,0.1)",
-            borderRadius: "20px",
+            borderRadius: "28px",
           },
         }}
       >
         <BootstrapDialogTitle id="jup-swap-dialog" onClose={handleCloseDialog}>
-          Jupiter Swap (Non-DCA)
+          <Stack direction="row" spacing={1} alignItems="center"><Typography component="span" sx={{fontWeight:700,fontSize:20}}>Jupiter Swap</Typography><Chip size="small" label="Market" sx={{bgcolor:'#18251c',color:'#b5ef7c',fontWeight:700}}/></Stack>
         </BootstrapDialogTitle>
 
         <DialogContent>
-          <DialogContentText sx={{ textAlign: "center", mb: 2 }}>
-            Build a governance proposal that executes a Jupiter swap.
-          </DialogContentText>
-
-          <FormControl fullWidth>
-            <Grid container spacing={2}>
-              <Grid item xs={12}>
-                <TextField
-                  select
-                  fullWidth
-                  label="From"
-                  value={inputMint}
-                  onChange={(e) => setInputMint(e.target.value)}
-                  variant="filled"
-                  sx={{ m: 0.65 }}
-                  helperText="Assets available in the governance wallet."
-                  disabled={loadingWalletTokenOptions}
-                >
-                  {walletTokenOptions.filter((option) => option.balanceUi > 0).map((option) => (
-                    <MenuItem key={option.mint} value={option.mint}>
-                      {formatWalletTokenOptionLabel(option)}
-                    </MenuItem>
-                  ))}
-                </TextField>
-              </Grid>
-
-              <Grid item xs={12}>
-                <TextField
-                  select
-                  fullWidth
-                  label="To"
-                  value={outputMintMode === "custom" ? "__custom__" : outputMint}
-                  onChange={(e) => {
-                    if (e.target.value === "__custom__") {
-                      setOutputMintMode("custom");
-                      return;
-                    }
-                    setOutputMintMode("select");
-                    setOutputMint(e.target.value);
-                  }}
-                  variant="filled"
-                  sx={{ m: 0.65 }}
-                  helperText="Select an existing asset or switch to a custom mint / SOL."
-                >
-                  <MenuItem value="">
-                    <em>Select output asset</em>
-                  </MenuItem>
-                  {walletTokenOptions.map((option) => (
-                    <MenuItem key={option.mint} value={option.mint}>
-                      {formatWalletTokenOptionLabel(option)}
-                    </MenuItem>
-                  ))}
-                  <MenuItem value="__custom__">Custom mint / SOL</MenuItem>
-                </TextField>
-              </Grid>
-
-              {outputMintMode === "custom" && (
-                <Grid item xs={12}>
-                  <TextField
-                    fullWidth
-                    label="Custom Output Mint (or SOL)"
-                    value={customOutputMint}
-                    onChange={(e) => setCustomOutputMint(e.target.value)}
-                    variant="filled"
-                    sx={{ m: 0.65 }}
-                  />
-                </Grid>
-              )}
-
-              <Grid item xs={12} sm={6}>
-                <TextField
-                  fullWidth
-                  label="Amount (UI units)"
-                  type="number"
-                  value={uiAmount}
-                  onChange={(e) => setUiAmount(e.target.value)}
-                  variant="filled"
-                  inputProps={{ min: "0", step: "0.000001" }}
-                  sx={{ m: 0.65 }}
-                />
-              </Grid>
-
-              <Grid item xs={12} sm={6}>
-                <TextField
-                  fullWidth
-                  label="Slippage (bps)"
-                  type="number"
-                  value={slippageBps}
-                  onChange={(e) => setSlippageBps(e.target.value)}
-                  variant="filled"
-                  inputProps={{ min: "1", step: "1" }}
-                  sx={{ m: 0.65 }}
-                />
-              </Grid>
-
-              <Grid item xs={12}>
-                <Box sx={{ display: "flex", gap: 2, alignItems: "center", px: 0.65 }}>
-                  <FormControlLabel
-                    control={<Switch checked={wrapUnwrapSol} onChange={(e) => setWrapUnwrapSol(e.target.checked)} />}
-                    label={<Typography variant="caption" sx={{ color: "rgba(255,255,255,0.6)" }}>Wrap/Unwrap SOL</Typography>}
-                  />
-                  <FormControlLabel
-                    control={<Switch checked={onlyDirectRoutes} onChange={(e) => setOnlyDirectRoutes(e.target.checked)} />}
-                    label={<Typography variant="caption" sx={{ color: "rgba(255,255,255,0.6)" }}>Only Direct Routes</Typography>}
-                  />
-                </Box>
-              </Grid>
-
-              {quoteSummary ? (
-                <Grid item xs={12}>
-                  <Box
-                    sx={{
-                      mx: 0.65,
-                      p: 1.25,
-                      borderRadius: "12px",
-                      backgroundColor: "rgba(255,255,255,0.04)",
-                      border: "1px solid rgba(255,255,255,0.06)",
-                    }}
-                  >
-                    <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.6)" }}>
-                        Quote summary
-                      </Typography>
-                      <Chip
-                        size="small"
-                        label={`${quoteSummary.routeCount} route hops`}
-                        sx={{ backgroundColor: "rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.7)" }}
-                      />
-                    </Box>
-                    <Typography variant="body2" sx={{ mt: 0.5, color: "white" }}>
-                      Est. output: ~{Number(quoteSummary.outUi || 0).toFixed(6)} {shortMintLabel(normalizeMintInput(outputMintMode === "custom" ? customOutputMint : outputMint))}
-                    </Typography>
-                    <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.4)" }}>
-                      If simulation fails, try Only Direct Routes or reduce route complexity.
-                    </Typography>
-                  </Box>
-                </Grid>
-              ) : null}
-            </Grid>
-          </FormControl>
+          <Typography variant="body2" sx={{color:'#92a3b4',mb:2}}>Swap treasury assets through a governance proposal.</Typography>
+          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{mb:1.5}}>
+            <Typography variant="caption" sx={{color:'#92a3b4',display:'flex',alignItems:'center',gap:0.75}}><AccountBalanceWalletOutlinedIcon sx={{fontSize:16}}/>Governance wallet</Typography>
+            <Button size="small" onClick={()=>setSettingsOpen(value=>!value)} aria-expanded={settingsOpen} aria-controls="jupiter-swap-settings" endIcon={<SettingsIcon sx={{fontSize:16}}/>} sx={{color:'#b5c3d1',textTransform:'none'}}>{Number(slippageBps)/100}% slippage</Button>
+          </Stack>
+          <Collapse in={settingsOpen} id="jupiter-swap-settings">
+            <Box sx={{p:2,mb:2,border:'1px solid #25313b',borderRadius:3}}>
+              <TextField label="Slippage (bps)" type="number" size="small" value={slippageBps} disabled={locked} onChange={e=>setSlippageBps(e.target.value)} inputProps={{min:1,max:5000,step:1}} helperText="50 bps = 0.5%"/>
+              <Stack sx={{mt:1}}>
+                <FormControlLabel control={<Switch disabled={locked} checked={wrapUnwrapSol} onChange={e=>setWrapUnwrapSol(e.target.checked)}/>} label="Wrap/unwrap SOL"/>
+                <FormControlLabel control={<Switch disabled={locked} checked={onlyDirectRoutes} onChange={e=>setOnlyDirectRoutes(e.target.checked)}/>} label="Only direct routes"/>
+              </Stack>
+            </Box>
+          </Collapse>
+          <Box sx={{...cardSx,bgcolor:'#17212b',borderColor:'transparent'}}>
+            <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
+              <Typography sx={{fontWeight:600}}>Sell</Typography>
+              <Stack direction="row" spacing={0.5} alignItems="center">
+                <Typography variant="caption" sx={{color:'#92a3b4'}}>{loadingWalletTokenOptions ? 'Loading balance…' : `Balance: ${sellToken?.balanceUi.toLocaleString(undefined,{maximumFractionDigits:6}) ?? '—'}`}</Typography>
+                <Button size="small" disabled={!sellToken||locked} onClick={()=>setPortion(0.5)} sx={{minWidth:32,color:'#dce4ec'}}>50%</Button>
+                <Button size="small" disabled={!sellToken||locked} onClick={()=>setPortion(1)} sx={{minWidth:32,color:'#b5ef7c'}}>MAX</Button>
+              </Stack>
+            </Stack>
+            <Stack direction="row" alignItems="center" spacing={1.5} sx={{mt:2.5,mb:1}}>
+              <TextField variant="standard" placeholder="0.0" value={uiAmount} disabled={locked} onChange={e=>setUiAmount(e.target.value.replace(',', '.'))}
+                inputProps={{'aria-label':'Sell amount',inputMode:'decimal'}} InputProps={{disableUnderline:true}}
+                sx={{flex:1,minWidth:0,'& input':{fontSize:{xs:30,sm:42},fontWeight:600,py:0,fontVariantNumeric:'tabular-nums'}}}/>
+              {tokenSelect('sell')}
+            </Stack>
+            {insufficientBalance && <Typography variant="caption" color="error">Amount exceeds the treasury balance.</Typography>}
+          </Box>
+          <Box sx={{height:16,display:'flex',justifyContent:'center',position:'relative',zIndex:1}}>
+            <Tooltip title={buyToken?.balanceUi>0 ? 'Reverse token pair' : 'Select a buy token held by the treasury to reverse'}>
+              <span><IconButton aria-label="Reverse token pair" disabled={locked||!buyToken||buyToken.balanceUi<=0} onClick={reversePair} sx={{mt:-1.5,bgcolor:'#18232d',border:'5px solid #0c1114','&:hover':{bgcolor:'#263540'},'&.Mui-disabled':{bgcolor:'#18232d',color:'#556575'}}}><SwapVertIcon/></IconButton></span>
+            </Tooltip>
+          </Box>
+          <Box sx={cardSx}>
+            <Stack direction="row" justifyContent="space-between" alignItems="center">
+              <Typography sx={{fontWeight:600}}>Buy</Typography>
+              <Typography variant="caption" sx={{color:'#92a3b4'}}>Balance: {buyToken?.balanceUi.toLocaleString(undefined,{maximumFractionDigits:6}) ?? '—'}</Typography>
+            </Stack>
+            <Stack direction="row" alignItems="center" spacing={1.5} sx={{mt:3,mb:1}}>
+              <Typography aria-label="Estimated buy amount" sx={{flex:1,minWidth:0,overflowWrap:'anywhere',fontSize:{xs:30,sm:42},fontWeight:600,color:quoteSummary?'#edf4fa':'#526273',fontVariantNumeric:'tabular-nums'}}>{quoteSummary ? Number(quoteSummary.outUi).toLocaleString(undefined,{maximumSignificantDigits:8}) : '0.0'}</Typography>
+              {tokenSelect('buy')}
+            </Stack>
+            {outputMintMode==='custom' && <TextField fullWidth size="small" label="Custom output mint (or SOL)" value={customOutputMint} disabled={locked} onChange={e=>setCustomOutputMint(e.target.value)} sx={{mt:2}}/>}
+            <Typography variant="caption" sx={{color:'#92a3b4'}}>{quoteSummary?'Estimated output · subject to proposal execution':'Select a token or enter a mint address'}</Typography>
+          </Box>
+          {quoteSummary && <Stack spacing={1} sx={{px:1,py:2,color:'#92a3b4'}}>
+            <Stack direction="row" justifyContent="space-between"><Typography variant="caption">Minimum received</Typography><Typography variant="caption">{(Number(quoteSummary.quote.otherAmountThreshold)/10**quoteSummary.outDec).toLocaleString(undefined,{maximumSignificantDigits:8})} {buySymbol}</Typography></Stack>
+            <Stack direction="row" justifyContent="space-between"><Typography variant="caption">Price impact</Typography><Typography variant="caption">{quoteSummary.quote.priceImpactPct ?? '—'}%</Typography></Stack>
+            <Stack direction="row" justifyContent="space-between"><Typography variant="caption">Route</Typography><Typography variant="caption">{quoteSummary.routeCount} hops</Typography></Stack>
+          </Stack>}
+          <Button fullWidth variant="contained" disabled={!publicKey||!canQuote||locked||loadingWalletTokenOptions} onClick={quoteSummary?buildProposalFromQuote:fetchQuote}
+            sx={{mt:2,py:1.75,borderRadius:'18px',bgcolor:'#b5ef7c',color:'#111b13',fontWeight:750,fontSize:18,textTransform:'none','&:hover':{bgcolor:'#c8fa98'},'&.Mui-disabled':{bgcolor:'#32452c',color:'#8a9b83'}}}>{primaryLabel}</Button>
+          {quoteSummary && <Button fullWidth size="small" disabled={locked} onClick={fetchQuote} sx={{mt:0.5,color:'#92a3b4',textTransform:'none'}}>Refresh quote</Button>}
+          <Typography variant="caption" sx={{display:'block',textAlign:'center',color:'#92a3b4',mt:1.5,mb:2}}>Creates a proposal for approval. The swap executes after governance approval.</Typography>
 
           {openAdvanced ? (
             <AdvancedProposalView
@@ -689,51 +668,11 @@ const splitJupiterInstructions = (swapIxs: any) => {
             />
           ) : null}
 
-          <Box sx={{ m: 2, textAlign: "center" }}>
-            <Typography variant="caption">Made with ❤️ by Grape</Typography>
+          <Box sx={{display:'flex',justifyContent:'space-between',alignItems:'center',mt:2}}>
+            <Button size="small" onClick={handleAdvancedToggle} aria-expanded={openAdvanced} startIcon={<SettingsIcon/>} sx={{color:'#92a3b4',textTransform:'none'}}>Proposal settings</Button>
+            <Typography variant="caption" sx={{color:'#647686'}}>Powered by Jupiter · Grape</Typography>
           </Box>
-
           <GrapeExtensionEligibilityNotice />
-                    <DialogActions sx={{ display: "flex", justifyContent: "space-between", p: 0, pb: 1 }}>
-            <Box sx={{ display: "flex", alignItems: "center" }}>
-              {publicKey ? (
-                <Button
-                  size="small"
-                  onClick={handleAdvancedToggle}
-                  sx={{ p: 1, borderRadius: "17px", justifyContent: "flex-start" }}
-                  startIcon={<SettingsIcon sx={{ color: "rgba(255,255,255,0.25)", fontSize: "14px!important" }} />}
-                >
-                  Advanced
-                </Button>
-              ) : null}
-            </Box>
-
-            <Box sx={{ display: "flex", gap: 1 }}>
-              {publicKey ? (
-                <>
-                  <Button
-                    size="small"
-                    onClick={fetchQuote}
-                    disabled={loadingQuote}
-                    sx={{ p: 1, borderRadius: "17px" }}
-                    startIcon={<SwapHorizIcon sx={{ color: "rgba(255,255,255,0.25)", fontSize: "14px!important" }} />}
-                  >
-                    {loadingQuote ? "Quoting..." : "Get Quote"}
-                  </Button>
-
-                  <Button
-                    size="small"
-                    onClick={buildProposalFromQuote}
-                    disabled={!quoteSummary?.quote}
-                    sx={{ p: 1, borderRadius: "17px" }}
-                    startIcon={<SwapHorizIcon sx={{ color: "rgba(255,255,255,0.25)", fontSize: "14px!important" }} />}
-                  >
-                    Create Swap Proposal
-                  </Button>
-                </>
-              ) : null}
-            </Box>
-          </DialogActions>
         </DialogContent>
       </BootstrapDialog>
     </>
