@@ -10,6 +10,7 @@ const entries = lock.split('\n\n').flatMap(block => {
 });
 test('reported vulnerable dependencies stay patched or absent', () => {
   const ranges = {
+    'websocket-driver': '<0.8.0',
     tar: '<7.5.23', '@solana/web3.js': '<1.98.4', 'gh-pages': '<5.0.0',
     ws: '>=7 <7.5.14 || >=8 <8.23.0', 'fast-loops': '<1.1.4', elliptic: '<6.6.1',
     micromatch: '<4.0.8', 'cross-spawn': '<6.0.6 || >=7 <7.0.6', nanoid: '<3.3.20',
@@ -42,6 +43,46 @@ test('CommonJS decoder handles valid, malformed, and adversarial input', {timeou
   assert.equal(decode('%25FF'.repeat(20000)), '%FF'.repeat(20000));
   assert.throws(() => decode(null), TypeError);
   assert.equal(require('query-string').parse('title=%E2%9C%93').title, '✓');
+});
+
+test('patched websocket driver handles crafted legacy frames without corruption or crashes', () => {
+  const driver = require('websocket-driver');
+  const request = {method: 'GET', url: '/', headers: {
+    host: 'localhost', connection: 'Upgrade', upgrade: 'websocket', origin: 'http://localhost',
+  }};
+  for (const prefix of [[], [0x00, 0x48, 0x69, 0xff]]) {
+    const socket = driver.http(request, {allowDrafts: true});
+    const messages = [];
+    socket.on('message', event => messages.push(event.data));
+    socket.start();
+    assert.doesNotThrow(() => socket.parse(Buffer.from([...prefix, 0x80, 0x01, 0xff])));
+    assert.deepEqual(messages, prefix.length ? ['Hi'] : []);
+  }
+  const legacy = driver.http(request);
+  const errors = [];
+  legacy.on('error', error => errors.push(error));
+  legacy.start();
+  assert.equal(errors.length, 1, 'legacy handshakes must be rejected by default');
+});
+
+test('modern websocket round trip remains compatible with patched driver', {timeout: 3000}, async () => {
+  const driver = require('websocket-driver');
+  const client = driver.client('ws://localhost/');
+  const server = driver.server();
+  const message = new Promise((resolve, reject) => {
+    client.on('message', event => resolve(event.data));
+    client.on('error', reject);
+    server.on('error', reject);
+  });
+  client.io.on('data', chunk => setImmediate(() => server.io.write(chunk)));
+  server.io.on('data', chunk => setImmediate(() => client.io.write(chunk)));
+  server.on('connect', () => server.start());
+  server.on('message', event => server.text(event.data));
+  client.start();
+  client.text('governance');
+  assert.equal(await message, 'governance');
+  client.close();
+  assert.equal(typeof require('faye-websocket').Client, 'function');
 });
 
 test('updated authentication and HTTP dependencies retain expected APIs', async () => {
