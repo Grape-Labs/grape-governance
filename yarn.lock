@@ -21366,10 +21366,10 @@ webrtc-adapter@^7.2.1:
     rtcpeerconnection-shim "^1.2.15"
     sdp "^2.12.0"
 
-websocket-driver@0.8.0, websocket-driver@>=0.5.1:
-  version "0.8.0"
-  resolved "https://registry.yarnpkg.com/websocket-driver/-/websocket-driver-0.8.0.tgz#6701084cbf675d1d052bee12e5a7bdfa10dbb3f6"
-  integrity sha512-upjjWCo/1ZysdZ3rMvXXUDk9PmbYne+wSD1t78HAvIvjmR+avda0MsLWhtkn5PW8Ht34EXhhWF6OseWJ8nTGlg==
+websocket-driver@0.8.1, websocket-driver@>=0.5.1:
+  version "0.8.1"
+  resolved "https://registry.npmjs.org/websocket-driver/-/websocket-driver-0.8.1.tgz#8f0032e8bed906f190a31ae13ecc68bc4b669073"
+  integrity sha512-Pp2Dio/XE6xCI5if9noFTRpnFsHI6g/bC2IPzKWWtjHodk9v8v8xOHE/XQl64fLiNuJlDSK7gsFdVB+W08Z7Zw==
   dependencies:
     http-parser-js ">=0.5.1"
     safe-buffer ">=5.1.0"

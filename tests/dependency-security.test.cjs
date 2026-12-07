@@ -10,7 +10,7 @@ const entries = lock.split('\n\n').flatMap(block => {
 });
 test('reported vulnerable dependencies stay patched or absent', () => {
   const ranges = {
-    'websocket-driver': '<0.8.0',
+    'websocket-driver': '<0.8.1',
     tar: '<7.5.23', '@solana/web3.js': '<1.98.4', 'gh-pages': '<5.0.0',
     ws: '>=7 <7.5.14 || >=8 <8.23.0', 'fast-loops': '<1.1.4', elliptic: '<6.6.1',
     micromatch: '<4.0.8', 'cross-spawn': '<6.0.6 || >=7 <7.0.6', nanoid: '<3.3.20',
@@ -63,6 +63,23 @@ test('patched websocket driver handles crafted legacy frames without corruption 
   legacy.on('error', error => errors.push(error));
   legacy.start();
   assert.equal(errors.length, 1, 'legacy handshakes must be rejected by default');
+});
+
+test('closed websocket driver discards further input without buffering', () => {
+  const driver = require('websocket-driver');
+  const socket = driver.http({method: 'GET', url: '/', headers: {
+    host: 'localhost', connection: 'Upgrade', upgrade: 'websocket',
+    'sec-websocket-version': '13',
+    'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
+  }});
+  let closed = false;
+  socket.on('close', () => { closed = true; });
+  socket.start();
+  socket.parse(Buffer.from([0x88, 0x80, 0, 0, 0, 0]));
+  assert.equal(closed, true);
+  const chunk = Buffer.alloc(65536);
+  for (let i = 0; i < 100; i++) socket.parse(chunk);
+  assert.equal(socket._reader, undefined, 'closed connections must release the input buffer');
 });
 
 test('modern websocket round trip remains compatible with patched driver', {timeout: 3000}, async () => {
