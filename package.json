@@ -306,6 +306,7 @@
         "@solana/buffer-layout-utils": "file:vendor/buffer-layout-utils",
         "tar": "7.5.23",
         "ws": "8.23.0",
+        "websocket-driver": "0.8.1",
         "**/jayson/ws": "7.5.14",
         "**/@ethersproject/providers/ws": "7.5.14",
         "**/@walletconnect/jsonrpc-ws-connection/ws": "7.5.14",
