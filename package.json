@@ -254,6 +254,7 @@
         "tar-stream": "^3.1.7"
     },
     "resolutions": {
+        "unzipper": "0.12.5",
         "@types/react": "17.0.40",
         "@expo/plist": "file:vendor/expo-plist",
         "@fastify/busboy": "3.2.2",
