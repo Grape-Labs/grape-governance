@@ -1,5 +1,5 @@
 import { PublicKey, TokenAmount, Connection } from '@solana/web3.js';
-import { ENV, TokenListProvider, TokenInfo } from '@solana/spl-token-registry';
+import { loadStatsVotes, summarizeStatsMembers } from './statsLoading';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import axios from "axios";
 import { DataGrid, GridColDef, GridValueGetterParams } from '@mui/x-data-grid';
@@ -32,7 +32,6 @@ import { Stack, Animation, Palette } from '@devexpress/dx-react-chart';
 
 import React, { useCallback } from 'react';
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import BN from 'bn.js';
 import { styled, useTheme } from '@mui/material/styles';
 import {
   Typography,
@@ -192,13 +191,12 @@ export function GovernanceStatsView(props: any) {
     const [governanceLookup, setGovernanceLookup] = React.useState(null);
     const [storagePool, setStoragePool] = React.useState(GGAPI_STORAGE_POOL);
     const [cachedGovernance, setCachedGovernance] = React.useState(null);
-    const [cachedRealm, setCachedRealm] = React.useState(null);
     const [cachedMemberMap, setCachedMemberMap] = React.useState(null);
     const [startTime, setStartTime] = React.useState(null);
     const [endTime, setEndTime] = React.useState(null);
     
     const [loadingMessage, setLoadingMessage] = React.useState("Loading Stats...");
-    const [loading, setLoading] = React.useState(false);
+    const [loading, setLoading] = React.useState(Boolean(governanceAddress));
     const [members, setMembers] = React.useState(null);
     const connection = RPC_CONNECTION;
     const { publicKey, wallet } = useWallet();
@@ -206,9 +204,7 @@ export function GovernanceStatsView(props: any) {
     const [realmName, setRealmName] = React.useState(null);
     const [participating, setParticipating] = React.useState(false)
     const [participatingRealm, setParticipatingRealm] = React.useState(null)
-    const GOVERNANCE_PROGRAM_ID = 'GovER5Lthms3bLBqWub97yVrMmEogzX7xNjdXpPPCVZw';
-    const [tokenMap, setTokenMap] = React.useState(null);
-    const [tokenArray, setTokenArray] = React.useState(null);
+
     const [totalDepositedVotes, setTotalDepositedVotes] = React.useState(null);
     const [totalCouncilVotes, setTotalCouncilVotes] = React.useState(null);
     const [totalParticipants, setTotalParticipants] = React.useState(null);
@@ -221,11 +217,8 @@ export function GovernanceStatsView(props: any) {
     const [governingTokenMint, setGoverningTokenMint] = React.useState(null);
     const [governingTokenDecimals, setGoverningTokenDecimals] = React.useState(null);
     const [circulatingSupply, setCirculatingSupply] = React.useState(null);
-    const [csvGenerated, setCSVGenerated] = React.useState(null);
     const [cachedTimestamp, setCachedTimestamp] = React.useState(null);
-    const [recordCount, setRecordCount] = React.useState(null);
     const [pluginDao, setPluginDao] = React.useState(null);
-    const [gspl, setGSPL] = React.useState(null);
     const [gsplMetadata, setGSPLMetadata] = React.useState(null);
 
     const [quorumPercentage, setQuorumPercentage] = React.useState<string | null>(null);
@@ -264,25 +257,6 @@ export function GovernanceStatsView(props: any) {
         }
     }
 
-    const getTokens = async () => {
-        const tarray:any[] = [];
-        try{
-            let tmap  = null;
-            const tlp = await new TokenListProvider().resolve().then(tokens => {
-                const tokenList = tokens.filterByChainId(ENV.MainnetBeta).getList();
-                const tokenMp = tokenList.reduce((map, item) => {
-                    tarray.push({address:item.address, decimals:item.decimals})
-                    map.set(item.address, item);
-                    return map;
-                },new Map());
-                setTokenMap(tokenMp);
-                setTokenArray(tarray);
-                tmap = tokenMp;
-            });
-            return tmap;
-        } catch(e){console.log("ERR: "+e); return null;}
-    }
-
     function getProposalAuthorKey(p: any): string | null {
         // 1) best: explicit proposer / author if present
         const proposer =
@@ -301,61 +275,44 @@ export function GovernanceStatsView(props: any) {
         return null;
     }
 
-    const getGovernanceMembers = async () => {
-        if (!loading){
-            setLoading(true);
-            let grealm = null;
-            try{  
-                const programId = new PublicKey(GOVERNANCE_PROGRAM_ID);
-                
-                console.log("Governance: "+governanceAddress);
-                
-                if (cachedRealm){
-                    console.log("Realm from cache")
-                    grealm = cachedRealm;
-                } else{
-                    grealm = await getRealmIndexed(governanceAddress);
-                }
+    const getGovernanceMembers = async (signal: AbortSignal) => {
+        setLoading(true);
+        setMembers(null);
+        setGSPLMetadata(null);
+        setProposalsPerMonthArray([]);
+        setLoadingMessage("Loading DAO…");
+        setStartTime(Date.now());
+        try {
+                const grealm = await getRealmIndexed(governanceAddress);
+                if (signal.aborted) return;
                 const realmPk = new PublicKey(grealm.pubkey);
+                const mint = new PublicKey(grealm.account.communityMint);
+                const communityMintStr = mint.toBase58();
                 setRealm(grealm);
                 setRealmName(grealm.account.name);
-                
-                //const config = await tryGetRealmConfig(RPC_CONNECTION, new PublicKey(grealm.owner), new PublicKey(grealm.pubkey));
-                const config = await getRealmConfigIndexed(null, grealm.owner, realmPk);
+                setGoverningTokenMint(communityMintStr);
 
-                if (config?.account?.communityTokenConfig?.voterWeightAddin){
-                    setPluginDao(true);
+                // Compact pages already have a DAO header. Branding never blocks stats.
+                if (!props.compactLayout) {
+                    void initGrapeGovernanceDirectory()
+                        .then(entries => signal.aborted ? null : resolveRealmMetadata(grealm, entries))
+                        .then(metadata => { if (!signal.aborted && metadata) setGSPLMetadata(metadata); })
+                        .catch(error => console.warn('Stats header metadata unavailable', error));
                 }
 
-                //console.log("realm: "+JSON.stringify(grealm))
-
-                setGoverningTokenMint(new PublicKey(grealm.account.communityMint).toBase58());
-                // with realm check if this is a backed token
-                let thisTokenDecimals = 0;
-
-                let gTD = null;
-                let tokenDetails = await connection.getParsedAccountInfo(new PublicKey(grealm.account?.communityMint))
-                //console.log("tokenDetails: "+JSON.stringify(tokenDetails))
-                gTD = tokenDetails.value.data.parsed.info.decimals;
-                thisTokenDecimals = gTD;
+                setLoadingMessage("Loading proposals…");
+                const [config, tknSupply, gap] = await Promise.all([
+                    getRealmConfigIndexed(null, grealm.owner, realmPk),
+                    connection.getTokenSupply(mint),
+                    getAllGovernancesIndexed(governanceAddress, grealm.owner).then(rules =>
+                        getAllProposalsIndexed(rules.map(item => item.pubkey.toBase58()), null, governanceAddress)
+                    ),
+                ]);
+                if (signal.aborted) return;
+                setPluginDao(!!config?.account?.communityTokenConfig?.voterWeightAddin);
+                const thisTokenDecimals = tknSupply.value.decimals;
                 setGoverningTokenDecimals(thisTokenDecimals);
-                
-                const tknSupply = await connection.getTokenSupply(new PublicKey(grealm.account.communityMint));
-
-                //const governingMintPromise = await connection.getParsedAccountInfo(grealm.account.communityMint);
-                if (tknSupply)
-                    setCirculatingSupply(tknSupply);
-                
-                
-                // THE FOLLOWING WILL GET ALL PROPOSALS
-                // THIS WILL BE A METRIC USED TO GET ALL PROPOSALS CREATED WITH A VOTER RECORD
-                const governanceRulesIndexed = await getAllGovernancesIndexed(governanceAddress, grealm?.owner);
-                const governanceRulesStrArr = governanceRulesIndexed.map(item => item.pubkey.toBase58());
-            
-                setLoadingMessage("Loading Proposals...");
-                const gap = await getAllProposalsIndexed(governanceRulesStrArr, null, governanceAddress);
-
-                const communityMintStr = new PublicKey(grealm.account.communityMint).toBase58();
+                setCirculatingSupply(tknSupply);
 
                 const filteredGap = (gap || []).filter((p: any) => {
                     const state = Number(p?.account?.state ?? -1);
@@ -375,23 +332,7 @@ export function GovernanceStatsView(props: any) {
 
 
                 const gapAll = gap || []; // all proposals (includes vetoed/cancelled)
-                const gapFiltered = gapAll.filter((p: any) => {
-                    const state = Number(p?.account?.state ?? -1);
-
-                    const proposalMintStr =
-                        p?.account?.governingTokenMint?.toBase58?.() ||
-                        p?.account?.governingTokenMint?.toString?.() ||
-                        "";
-
-                    const isCommunityProposal = proposalMintStr === communityMintStr;
-
-                    // exclude ONLY community proposals that are cancelled/vetoed from normal stats
-                    if (isCommunityProposal && EXCLUDED_COMMUNITY_STATES.has(state)) return false;
-
-                    return true;
-                });
-
-                setGovernanceProposals(gapFiltered);
+                setGovernanceProposals(filteredGap);
 
                 const excludedCommunityProposals = gapAll.filter((p: any) => {
                 const state = Number(p?.account?.state ?? -1);
@@ -448,7 +389,7 @@ export function GovernanceStatsView(props: any) {
                 //setGovernanceProposals(filteredGap);
 
                 const proposalsByMonthMap: Record<string, { created: number; completed: number }> = {};
-                for (const proposal of gapFiltered) {
+                for (const proposal of filteredGap) {
                     const createdAt = Number(proposal?.account?.draftAt || proposal?.account?.votingAt || 0);
                     if (!createdAt) continue;
 
@@ -507,45 +448,27 @@ export function GovernanceStatsView(props: any) {
 
                 setProposalsPerMonthArray(tproposalsPerMonthArray);
                 setLoadingMessage("Getting Participation...");
-                const allVoteRecords: any[] = [];
                 const participationProposals = filteredGap.filter(
                     (proposal: any) => Number(proposal?.account?.state) !== 0
                 );
-                const voteRecordBatchSize = 8;
-
-                for (let i = 0; i < participationProposals.length; i += voteRecordBatchSize) {
-                    const batch = participationProposals.slice(i, i + voteRecordBatchSize);
-                    const batchEnd = Math.min(i + batch.length, participationProposals.length);
-                    setLoadingMessage(
-                        `Loading participation ${i + 1}-${batchEnd} of ${participationProposals.length} proposals...`
-                    );
-
-                    const batchResults = await Promise.all(
-                        batch.map(async (proposal: any) => {
-                            const voteRecords = await getVoteRecordsIndexed(
-                                proposal.pubkey.toBase58(),
-                                grealm?.owner,
-                                governanceAddress,
-                                true
-                            ).catch((error) => {
-                                console.log("Vote record fetch failed", proposal?.pubkey?.toBase58?.(), error);
-                                return [];
-                            });
-
-                            proposal.voteRecords = voteRecords;
-
-                            if (Array.isArray(voteRecords)) {
-                                return voteRecords;
-                            }
-                            if (voteRecords && typeof voteRecords === "object" && "value" in voteRecords) {
-                                return (voteRecords as any).value ?? [];
-                            }
+                const [trecords, recordsByProposal] = await Promise.all([
+                    getAllTokenOwnerRecordsIndexed(realmPk.toBase58(), grealm.owner),
+                    loadStatsVotes(
+                        participationProposals,
+                        (proposal: any) => getVoteRecordsIndexed(
+                            proposal.pubkey.toBase58(), grealm.owner, governanceAddress, true
+                        ).catch(error => {
+                            console.warn("Vote record fetch failed", proposal.pubkey.toBase58(), error);
                             return [];
-                        })
-                    );
+                        }),
+                        (count: number) => setLoadingMessage(
+                            `Loaded participation for ${count} of ${participationProposals.length} proposals…`
+                        ),
+                        signal
+                    ),
+                ]);
+                if (signal.aborted) return;
 
-                    allVoteRecords.push(...batchResults.flat());
-                }
 
                 setLoadingMessage("Processing Participation Data...");
 
@@ -563,18 +486,17 @@ export function GovernanceStatsView(props: any) {
                     };
                 }
 
-                const proposalParticipationStats = filteredGap
-                    .filter(p => Array.isArray(p.voteRecords))
-                    .map(p => ({
+                const proposalParticipationStats = participationProposals
+                    .map((p, index) => ({
                         title: p.account.name,
                         pubkey: p.pubkey.toBase58(),
-                        totalVotes: p.voteRecords.length,
+                        totalVotes: recordsByProposal[index].length,
                         state: GOVERNANNCE_STATE[p.account.state] || 'Unknown',
                     }));
                 
                 // Group vote records by wallet
                 const voteRecordMap = {};
-                for (const vr of allVoteRecords) {
+                for (const vr of recordsByProposal.flat()) {
                     const wallet = vr.account.governingTokenOwner;
                     const proposalId = vr.account.proposal;
                     const proposalMeta = proposalMetaMap[proposalId] || {};
@@ -592,20 +514,11 @@ export function GovernanceStatsView(props: any) {
                         votingAt: proposalMeta.votingAt,
                         votingCompletedAt: proposalMeta.votingCompletedAt,
                         proposalState: proposalMeta.proposalState,
-                        communityMint: new PublicKey(grealm?.account?.communityMint).toBase58(),
+                        communityMint: communityMintStr,
                         communityDecimals: thisTokenDecimals,
                         rawVote: vr.account.vote,
                     });
                 }
-
-                setLoadingMessage("Fetching Participants...");
-                // Fetch token owner records
-                let trecords = null;
-                const indexedTokenOwnerRecords = await getAllTokenOwnerRecordsIndexed(
-                    realmPk.toBase58(),
-                    grealm.owner
-                );
-                trecords = indexedTokenOwnerRecords;
 
                 const torToWallet: Record<string, string> = {};
                 for (const r of trecords) {
@@ -646,7 +559,7 @@ export function GovernanceStatsView(props: any) {
                     }
 
                     // Apply decimals only for community mint
-                    if (mint === grealm.account.communityMint.toBase58()) {
+                    if (mint === communityMintStr) {
                         groupedRecords[wallet].staked.governingTokenDepositAmount +=
                         +(Number(trecord.account.governingTokenDepositAmount || 0) / Math.pow(10, thisTokenDecimals || 0)).toFixed(0);
                     } else {
@@ -722,146 +635,13 @@ export function GovernanceStatsView(props: any) {
 
                 setGovernanceParticipants(participantArray);
 
-                console.log("participantArray:", participantArray);
-
-
-                // now loop through all token owner records and then merge with the vote records so that we can get the stats in one place per voter record
-
-
-                //console.log("indexTokenOwnerRecords: ("+indexedTokenOwnerRecords.length+") "+JSON.stringify(indexedTokenOwnerRecords));
-                //console.log("grealm: "+JSON.stringify(grealm))
-                let hasVoterWeight = false;
-                if (grealm?.account?.config?.useCommunityVoterWeightAddin){
-                    console.log("Has Voter Weight Plugin!");
-                    hasVoterWeight = true;
-                }
-
-                let hasMaxVoterWeight = false;
-                if (grealm?.account?.config?.useMaxCommunityVoterWeightAddin){
-                    console.log("Has MAX Voter Weight Addin!");
-                    hasMaxVoterWeight = true;
-                }
-                
                 {
-
-                    
-                    //let sortedResults = trecords.sort((a,b) => (a.account?.outstandingProposalCount < b.account?.outstandingProposalCount) ? 1 : -1);
-                    //const sortedResults = trecords.sort((a,b) => (a.account?.totalVotesCount < b.account?.totalVotesCount) ? 1 : -1);
-                    
-                    //const sortedResults = trecords.sort((a,b) => (a.account?.governingTokenDepositAmount.toNumber() < b.account?.governingTokenDepositAmount.toNumber()) ? 1 : -1);
-                    
-                    // generate a super array with merged information
-                    let participantArray = new Array();
-                    let tUnstakedVotes = 0;
-                    let tVotes = 0;
-                    let tCouncilVotes = 0;
-                    let tVotesCasted = 0;
-                    let tDepositedCouncilVotesCasted = 0;
-                    let tParticipants = 0;
-                    let aParticipants = 0;
-                    let lParticipants = 0;
-                    let csvFile = '';
-                    let cntr = 0;
-
-                    for (let record of trecords){
-                        //console.log("record ("+(cntr+1)+"): "+JSON.stringify(record));
-                        setRecordCount(cntr+1 + " of " + trecords.length);
-                        let foundParticipant = false;
-                        if (trecords.length < 3000){
-                            for (let participant of participantArray){
-                                if (new PublicKey(participant.governingTokenOwner).toBase58() === new PublicKey(record.account.governingTokenOwner).toBase58()){
-                                    foundParticipant = true;
-                                    participant.governanceDelegate = record.account?.governanceDelegate ? new PublicKey(record.account.governanceDelegate) : null,
-                                    participant.governingTokenMint = (new PublicKey(record.account.governingTokenMint).toBase58() !== new PublicKey(grealm.account.config?.councilMint).toBase58()) ? new PublicKey(record.account.governingTokenMint) : participant.governingTokenMint;
-                                    participant.totalVotesCount = (new PublicKey(record.account.governingTokenMint).toBase58() !== new PublicKey(grealm.account.config?.councilMint).toBase58()) ? Number(record.account.totalVotesCount) : participant.totalVotesCount;
-                                    participant.councilVotesCount = (new PublicKey(record.account.governingTokenMint).toBase58() === new PublicKey(grealm.account.config?.councilMint).toBase58()) ? Number(record.account.totalVotesCount) : participant.councilVotesCount;
-                                    participant.governingTokenDepositAmount = (new PublicKey(record.account.governingTokenMint).toBase58() !== new PublicKey(grealm.account.config?.councilMint).toBase58()) ? Number(record.account.governingTokenDepositAmount) : participant.governingTokenDepositAmount;
-                                    participant.governingCouncilDepositAmount = (new PublicKey(record.account.governingTokenMint).toBase58() === new PublicKey(grealm.account.config?.councilMint).toBase58()) ? Number(record.account.governingTokenDepositAmount) : participant.governingCouncilDepositAmount;
-                                    
-                                    if (record.account.governingTokenMint === record.walletBalance?.mint){
-                                        //tUnstakedVotes += (record.walletBalance?.tokenAmount?.amount ? +(+record.walletBalance.tokenAmount.amount /Math.pow(10, record.walletBalance.tokenAmount.decimals || 0)).toFixed(0) : 0);
-                                        participant.walletBalanceAmount = (record.walletBalance?.tokenAmount?.amount ? (+record.walletBalance.tokenAmount.amount /Math.pow(10, record.walletBalance.tokenAmount.decimals || 0)).toFixed(0) : null);
-                                    }
-                                    if (new PublicKey(record.account.governingTokenMint).toBase58() !== new PublicKey(grealm.account.config.councilMint).toBase58()){
-                                        tVotes += Number(record.account.governingTokenDepositAmount);//record.account.totalVotesCount;
-                                        tVotesCasted += record.account.totalVotesCount;//record.account.governingTokenDepositAmount.toNumber();
-                                    } else{
-                                        tCouncilVotes += record.account.totalVotesCount;
-                                        tDepositedCouncilVotesCasted += Number(record.account.governingTokenDepositAmount);
-                                    }
-                                }
-                            }
-                        }
-                        if (!foundParticipant){
-                                //console.log("record: "+JSON.stringify(record));
-                                
-                                if (grealm.account.config?.councilMint) {
-                                    participantArray.push({
-                                        pubkey:new PublicKey(record.pubkey),
-                                        governanceDelegate:record.account?.governanceDelegate ? new PublicKey(record.account.governanceDelegate) : null,
-                                        governingTokenMint:(new PublicKey(record.account.governingTokenMint).toBase58() !== new PublicKey(grealm.account.config?.councilMint).toBase58()) ? new PublicKey(record.account.governingTokenMint) : null,
-                                        governingTokenOwner:new PublicKey(record.account.governingTokenOwner),
-                                        totalVotesCount:(new PublicKey(record.account.governingTokenMint).toBase58() !== new PublicKey(grealm.account.config?.councilMint).toBase58()) ? Number(record.account.totalVotesCount) : 0,
-                                        councilVotesCount:(new PublicKey(record.account.governingTokenMint).toBase58() === new PublicKey(grealm.account.config?.councilMint).toBase58()) ? Number(record.account.totalVotesCount) : 0,
-                                        governingTokenDepositAmount:(new PublicKey(record.account.governingTokenMint).toBase58() !== new PublicKey(grealm.account?.config.councilMint).toBase58()) ? Number(record.account.governingTokenDepositAmount) : new BN(0),
-                                        governingCouncilDepositAmount:(new PublicKey(record.account.governingTokenMint).toBase58() === new PublicKey(grealm.account?.config.councilMint).toBase58()) ? Number(record.account.governingTokenDepositAmount) : new BN(0),
-                                        walletBalanceAmount: (record.walletBalance?.tokenAmount?.amount ? (+record.walletBalance.tokenAmount.amount /Math.pow(10, record.walletBalance.tokenAmount.decimals || 0)).toFixed(0) : null)
-                                    });
-                                    tUnstakedVotes += (record.walletBalance?.tokenAmount?.amount ? +(+record.walletBalance.tokenAmount.amount /Math.pow(10, record.walletBalance.tokenAmount.decimals || 0)).toFixed(0) : 0);
-                                    
-                                    if (new PublicKey(record.account.governingTokenMint).toBase58() !== new PublicKey(grealm.account?.config.councilMint).toBase58()){
-                                        tVotes += Number(record.account.governingTokenDepositAmount);
-                                        tVotesCasted += Number(record.account.totalVotesCount);
-                                    } else{
-                                        tCouncilVotes += Number(record.account.totalVotesCount);
-                                        tDepositedCouncilVotesCasted += Number(record.account.governingTokenDepositAmount);
-                                    }
-                                } else{
-
-                                    participantArray.push({
-                                        pubkey:new PublicKey(record.pubkey),
-                                        governanceDelegate:record.account?.governanceDelegate ? new PublicKey(record.account.governanceDelegate) : null,
-                                        governingTokenMint:new PublicKey(record.account.governingTokenMint),
-                                        governingTokenOwner:new PublicKey(record.account.governingTokenOwner),
-                                        totalVotesCount:Number(record.account.totalVotesCount),
-                                        councilVotesCount:0,
-                                        governingTokenDepositAmount:Number(record.account.governingTokenDepositAmount),
-                                        governingCouncilDepositAmount:new BN(0),
-                                        walletBalanceAmount: (record.walletBalance?.tokenAmount?.amount ? (+record.walletBalance.tokenAmount.amount /Math.pow(10, record.walletBalance.tokenAmount.decimals || 0)).toFixed(0) : null)
-                                    });
-                                    
-                                    tUnstakedVotes += (record.walletBalance?.tokenAmount?.amount ? +(+record.walletBalance.tokenAmount.amount /Math.pow(10, record.walletBalance.tokenAmount.decimals || 0)).toFixed(0) : 0);
-                                    tVotes += Number(record.account.governingTokenDepositAmount);
-                                    tVotesCasted += record.account.totalVotesCount;
-                                }
-                                if (record.account.totalVotesCount > 0)
-                                    aParticipants++;
-                                if ((Number(record.account.governingTokenDepositAmount) > 0) || (Number(record.account.governingTokenDepositAmount) > 0))
-                                    lParticipants++;
-                                tParticipants++; // all time
-                        }
-                        cntr++;
-                    }
-
-                    let pcount = 0;
-                    for (let singleParticipant of participantArray){
-                            if (pcount > 0)
-                                csvFile += '\r\n';
-                            else
-                                csvFile = 'Member,VotesDeposited,TokenDecimals,RawVotesDeposited,CouncilVotesDeposited\r\n';
-                            
-                            let formattedDepositedAmount = (+(((singleParticipant.governingTokenDepositAmount))/Math.pow(10, thisTokenDecimals || 0)).toFixed(0));
-                            //csvFile += record.account.governingTokenOwner.toBase58()+','+record.account.governingTokenDepositAmount.toNumber();
-                            csvFile += singleParticipant.governingTokenOwner.toBase58()+','+formattedDepositedAmount+','+thisTokenDecimals+','+Number(singleParticipant.governingTokenDepositAmount)+','+Number(singleParticipant.governingCouncilDepositAmount);
-                        
-                            pcount++;
-                    }
-
-                    const jsonCSVString = encodeURI(`data:text/csv;chatset=utf-8,${csvFile}`);
-                    //console.log("jsonCSVString: "+JSON.stringify(jsonCSVString));
-                    
-                    setCSVGenerated(jsonCSVString);
-                    setRecordCount(null);
+                    const {
+                        members: memberRows, active: lParticipants, voting: aParticipants,
+                        deposits: tVotes, councilDeposits: tDepositedCouncilVotesCasted,
+                        votes: tVotesCasted, councilVotes: tCouncilVotes, unstaked: tUnstakedVotes,
+                    } = summarizeStatsMembers(trecords, grealm.account.config?.councilMint);
+                    const tParticipants = memberRows.length;
                     setTotalUnstakedVotes(tUnstakedVotes > 0 ? tUnstakedVotes : null);
                     setTotalDepositedVotes(tVotes > 0 ? tVotes : null);
                     setTotalVotesCasted(tVotesCasted > 0 ? tVotesCasted : null);
@@ -871,8 +651,7 @@ export function GovernanceStatsView(props: any) {
                     setActiveParticipants(lParticipants > 0 ? lParticipants : null);
                     setVotingParticipants(aParticipants > 0 ? aParticipants : null);
 
-                    //console.log("participantArray: "+JSON.stringify(participantArray));
-                    const presortedResults = participantArray.sort((a,b) => (a.totalVotesCount > b.totalVotesCount) ? 1 : -1);
+                    const presortedResults = memberRows.sort((a,b) => (a.totalVotesCount > b.totalVotesCount) ? 1 : -1);
                     const sortedResults = presortedResults.sort((a,b) => (Number(a.governingTokenDepositAmount) < Number(b.governingTokenDepositAmount)) ? 1 : -1);
 
                     let top10 = null;
@@ -883,7 +662,6 @@ export function GovernanceStatsView(props: any) {
                     let totalTopGovernanceSupply = 0;
                     for (var member of sortedResults){
                         if (count < 10){
-                            console.log("member " +JSON.stringify(member))
                             totalTopVotes += Number(member.governingTokenDepositAmount)/Math.pow(10, thisTokenDecimals || 0);
                             if (tknSupply && Number(tknSupply.value.amount) > 0){
                                 totalTopCirculatingSupply += (Number(member.governingTokenDepositAmount)/Number(tknSupply.value.amount))*100
@@ -930,51 +708,21 @@ export function GovernanceStatsView(props: any) {
                     setMembers(sortedResults);
                 }
             
-            }catch(e){console.log("ERR: "+e)}
-        
-            setLoadingMessage("Fetching GSPL...");
-
-            const fetchedgspl = await initGrapeGovernanceDirectory();
-            setGSPL(fetchedgspl);
-            console.log("fetchedgspl: "+JSON.stringify(fetchedgspl));
-            if (grealm){
-                const resolvedMetadata = await resolveRealmMetadata(grealm, fetchedgspl).catch((error) => {
-                    console.log('ERR(resolveRealmMetadata): ' + error);
-                    return null;
-                });
-                if (resolvedMetadata){
-                    setGSPLMetadata(resolvedMetadata);
-                }
+        } catch (error) {
+            console.error("Could not load governance stats", error);
+        } finally {
+            if (!signal.aborted) {
+                setLoading(false);
+                setEndTime(Date.now());
             }
         }
-        setLoadingMessage("Done");
-                
-        setLoading(false);
-        endTimer();
-    }
-
-    const startTimer = () => {
-        setStartTime(Date.now());
-    }
-
-    const endTimer = () => {
-        setEndTime(Date.now())
-    }
+    };
 
     React.useEffect(() => {
-        if (governanceAddress){
-            getGovernanceMembers();
-        }
-    }, []);
-
-    
-    React.useEffect(() => { 
-        if (!loading){
-            if (!tokenMap){
-                getTokens();
-            }
-        }
-    }, []);
+        const controller = new AbortController();
+        if (governanceAddress) void getGovernanceMembers(controller.signal);
+        return () => controller.abort();
+    }, [governanceAddress]);
 
     const sortedFlaggedAuthors = React.useMemo(() => {
         return (flaggedAuthors || [])
@@ -984,34 +732,50 @@ export function GovernanceStatsView(props: any) {
             (Number(b.totalFlagged || 0) - Number(a.totalFlagged || 0)) ||
             (Number(b.lastFlaggedAt || 0) - Number(a.lastFlaggedAt || 0))
             );
-        }, [flaggedAuthors]);
+    }, [flaggedAuthors]);
 
+    const proposalChart = React.useMemo(() => (
+        proposalsPerMonthArray?.length > 0 && (
+            <Card sx={{ my: 4 }}>
+                <CardContent>
+                    <Paper
+                        sx={{
+                            overflowX: 'auto',
+                            p: 1,
+                            borderRadius: 2,
+                            background: 'linear-gradient(160deg, rgba(255,255,255,0.05), rgba(255,255,255,0.015))',
+                            border: '1px solid rgba(255,255,255,0.08)',
+                        }}
+                    >
+                        <Box sx={{ minWidth: Math.max(640, proposalsPerMonthArray.length * 58) }}>
+                            <Chart data={proposalsPerMonthArray}>
+                                <Palette scheme={['#4DA3FF', '#DDE8F7']} />
+                                <ArgumentAxis />
+                                <ValueAxis />
+                                <BarSeries valueField="created" argumentField="period" name="Created" />
+                                <BarSeries valueField="completed" argumentField="period" name="Completed" />
+                                <Animation />
+                                <Legend />
+                                <Title text="Proposals Created vs Completed (Successful)" />
+                            </Chart>
+                        </Box>
+                    </Paper>
+                </CardContent>
+            </Card>
+        )
+    ), [proposalsPerMonthArray]);
 
-
-    
-        if(loading){
-            return (
-                <Box
-                    sx={{
-                        mt:6,
-                        background: 'rgba(0, 0, 0, 0.6)',
-                        borderRadius: '17px',
-                        p:4,
-                        alignItems: 'center', textAlign: 'center'
-                    }} 
-                > 
-                    <Typography variant="caption">Loading Governance Stats {governanceAddress}
-                        <>
-                        <br/>
-                        {loadingMessage && <>{loadingMessage}</>}
-                        <br/>
-                        </>
-                    </Typography>
-                    
+    if (loading) {
+        return (
+            <Box sx={{ mt: 3 }}>
+                {proposalChart}
+                <Box role="status" sx={{ p: 2, textAlign: 'center' }}>
+                    <Typography variant="body2" sx={{ mb: 1 }}>{loadingMessage}</Typography>
                     <LinearProgress color="inherit" />
                 </Box>
-            )
-        } else{
+            </Box>
+        );
+    } else {
             if (members){
                 return (
                     <Box
@@ -1047,34 +811,7 @@ export function GovernanceStatsView(props: any) {
                             <></>
                         }
 
-                        {proposalsPerMonthArray?.length > 0 && (
-                            <Card sx={{ my: 4 }}>
-                                <CardContent>
-                                    <Paper
-                                        sx={{
-                                            overflowX: 'auto',
-                                            p: 1,
-                                            borderRadius: 2,
-                                            background: 'linear-gradient(160deg, rgba(255,255,255,0.05), rgba(255,255,255,0.015))',
-                                            border: '1px solid rgba(255,255,255,0.08)',
-                                        }}
-                                    >
-                                        <Box sx={{ minWidth: Math.max(640, proposalsPerMonthArray.length * 58) }}>
-                                            <Chart data={proposalsPerMonthArray}>
-                                                <Palette scheme={['#4DA3FF', '#DDE8F7']} />
-                                                <ArgumentAxis />
-                                                <ValueAxis />
-                                                <BarSeries valueField="created" argumentField="period" name="Created" />
-                                                <BarSeries valueField="completed" argumentField="period" name="Completed" />
-                                                <Animation />
-                                                <Legend />
-                                                <Title text="Proposals Created vs Completed (Successful)" />
-                                            </Chart>
-                                        </Box>
-                                    </Paper>
-                                </CardContent>
-                            </Card>
-                            )}
+                        {proposalChart}
 
                         <GovernanceStatsSummaryView
                             activeParticipants={activeParticipants}
@@ -1226,7 +963,7 @@ export function GovernanceStatsView(props: any) {
                                 variant="caption"
                                 sx={{textAlign:'center'}}
                             >
-                                Rendering Time: {Math.floor(((endTime-startTime) / 1000) % 60)}s ({Math.floor((endTime-startTime))}ms) Realtime<br/>
+                                Stats loaded in {((endTime - startTime) / 1000).toFixed(2)}s<br/>
                                 {cachedTimestamp &&
                                     <>Cached: {moment.unix(Number(cachedTimestamp)).format("MMMM D, YYYY, h:mm a") }<br/></>
                                 }
