@@ -58,7 +58,13 @@ function ProposalTimeline({ entries, state }: { entries: any[]; state: number })
         <div className="gd-timeline-track" aria-hidden="true">
           <i /><span style={{ width: `${progress * 100}%` }} />
         </div>
-        <span>{state === 9 && entry.key === "ends" ? "Vetoed" : entry.label}{isCurrent ? " · Now" : ""}</span>
+        <span>{state === 9 && entry.key === "ends" ? "Vetoed" : entry.label}{isCurrent ? " · Now" : ""}
+          {active && entry.key === "ends" && now != null && entry.at && entry.at > now && (
+            <strong className="gd-time-left">
+              {entry.at - now >= 86400 ? `${Math.floor((entry.at - now) / 86400)}d ${Math.floor((entry.at - now) / 3600) % 24}h`
+                : entry.at - now < 60 ? "<1m" : `${Math.floor((entry.at - now) / 3600)}h ${Math.floor((entry.at - now) / 60) % 60}m`} left
+            </strong>
+          )}</span>
         {entry.at ? <time dateTime={new Date(entry.at * 1000).toISOString()}
           title={new Date(entry.at * 1000).toLocaleString(undefined, { dateStyle: "full", timeStyle: "long" })}>
           {new Date(entry.at * 1000).toLocaleString(undefined, {
@@ -485,44 +491,27 @@ export default function GovernanceDemo({
 
                                 </details>
                               )}
-                              <div className="gd-live-description">
-                                {view.description || (
-                                  <p>
-                                    {view.descriptionLoading
-                                      ? "Loading proposal description…"
-                                      : view.descriptionError ||
-                                        "No inline description available."}
-                                  </p>
-                                )}
-                              </div>
-                              {view.descriptionUrl && (
-                                <div className="gd-description-source">
-                                  <a
-                                    className="gd-description-source-link"
-                                    href={view.descriptionUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                  >
-                                    {/^https?:\/\/gist\.github\.com\//i.test(view.descriptionUrl)
-                                      ? "Open GIST ↗"
-                                      : "Read original description ↗"}
-                                  </a>
-                                </div>
-                              )}
                               {!view.isMultiChoiceProposal && (
                                 <div className="gd-vote-overview">
                                   <section className="gd-vote-panel" aria-label="Approval progress">
-                                    <h3>{view.proposal.account.state === 2 ? "Approval" : "Recorded votes"}</h3>
+                                    <h3>
+                                      {view.proposal.account.state === 2 ? "Approval" : "Recorded votes"}
+                                      {view.proposal.account.state === 2 && view.approval && (
+                                        <span className="gd-target-label">
+                                          {view.approval.thresholdReached ? "Target reached" : `${Math.floor(view.approval.progress * 10) / 10}% of target`}
+                                        </span>
+                                      )}
+                                    </h3>
 
-                                    <div hidden={view.proposal.account.state !== 2} className="gd-bar" role="progressbar" aria-label="Approval progress"
+                                    <div hidden={view.proposal.account.state !== 2} className="gd-bar" data-target={view.approval ? "known" : "pending"} role="progressbar" aria-label="Approval progress"
                                       aria-valuemin={0} aria-valuemax={100}
                                       aria-valuenow={view.approval ? Math.min(100, Math.max(0, view.approval.progress)) : undefined}
                                       aria-valuetext={view.approval ? `${view.forVotes} For; ${view.approval.target} target` : "Threshold unavailable"}>
                                       <span style={{ width: `${view.approval ? Math.min(100, Math.max(0, view.approval.progress)) : 0}%`,
-                                        background: view.approval?.passing ? undefined : "#85caff" }} />
+                                        background: view.approval?.passing ? undefined : "linear-gradient(90deg, var(--gov-accent), var(--gov-info))" }} />
                                     </div>
                                     <div className="gd-vote-metrics">
-                                      <span>{view.forVotes} For · {view.forPct.toFixed(1)}%</span>
+                                      <span>{view.forVotes} For{view.totalCastUi > 0 && ` · ${view.forPct.toFixed(1)}%`}</span>
                                       <span>{view.againstVotes} Against</span>
                                       <span>{view.approval ? `${view.approval.target} target` : "Threshold unavailable"}</span>
                                     </div>
@@ -551,6 +540,30 @@ export default function GovernanceDemo({
                                 </div>
                               )}
                               {view.isMultiChoiceProposal && <VoterBreakdown records={view.voterRecords ?? null} proposal={view.proposal} count={view.sentiment?.total} />}
+                              <div className="gd-live-description">
+                                {view.description || (
+                                  <p>
+                                    {view.descriptionLoading
+                                      ? "Loading proposal description…"
+                                      : view.descriptionError ||
+                                        "No inline description available."}
+                                  </p>
+                                )}
+                              </div>
+                              {view.descriptionUrl && (
+                                <div className="gd-description-source">
+                                  <a
+                                    className="gd-description-source-link"
+                                    href={view.descriptionUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                  >
+                                    {/^https?:\/\/gist\.github\.com\//i.test(view.descriptionUrl)
+                                      ? "Open GIST ↗"
+                                      : "Read original description ↗"}
+                                  </a>
+                                </div>
+                              )}
                               <section
                                 className="gd-live-power"
                                 aria-label="Your participation"

@@ -98,22 +98,22 @@ const GovernanceDirectoryCardView = React.memo(function GovernanceDirectoryCardV
     return (
       <Card sx={{
         display: 'flex', flexDirection: 'column', height: '100%',
-        color: '#edf2fa', borderRadius: '20px', position: 'relative', overflow: 'hidden',
-        background: '#111c29', isolation: 'isolate', boxShadow: '0 8px 24px #00000018',
-        border: '1px solid #ffffff12',
-        transition: 'border-color 180ms, box-shadow 180ms',
-        '&:hover': { borderColor: '#b6ecd550', boxShadow: '0 12px 32px #00000030' },
-        '& a:focus-visible': { outline: '2px solid #84beff', outlineOffset: -3 },
+        color: 'var(--gov-text)', borderRadius: '20px', position: 'relative', overflow: 'hidden',
+        background: 'var(--gov-panel)', isolation: 'isolate', boxShadow: '0 8px 24px #00000018',
+        border: '1px solid var(--gov-line)',
+        '@media (prefers-reduced-motion: no-preference)': { transition: 'border-color 180ms, box-shadow 180ms, transform 180ms', '&:hover': { transform: 'translateY(-3px)' } },
+        '&:hover': { borderColor: 'var(--gov-accent)', boxShadow: '0 12px 32px #00000030' },
+        '& a:focus-visible': { outline: '2px solid var(--gov-info)', outlineOffset: -3 },
       }}>
         <Box sx={{ position: 'relative', p: 2.5, pb: 2.25, overflow: 'hidden',
-          background: '#111c29',
+          background: 'var(--gov-panel)',
           borderBottom: '1px solid #ffffff0a',
         }}>
           <DirectoryArtwork logo={ogSrc} banner={bannerSrc} name={name} tint={tint} />
           <Box aria-hidden="true" sx={{ position: 'absolute', inset: 0, pointerEvents: 'none',
-            background: 'linear-gradient(90deg, #111c29f5 0%, #111c29d9 50%, #111c294d 100%)' }} />
+            background: 'linear-gradient(90deg, #101620f5 0%, #101620d9 50%, #1016204d 100%)' }} />
           <Stack component={Link} to={"/dao/" + item.governanceAddress} direction="row" spacing={1.5} alignItems="center" sx={{ position: 'relative', zIndex: 1, color: 'inherit', textDecoration: 'none' }}>
-            <Avatar src={ogSrc || undefined} variant="rounded" sx={{ width: 52, height: 52, borderRadius: '16px', bgcolor: tint, color: '#fff', fontSize: 24, fontWeight: 600, border: '1px solid #ffffff20', boxShadow: '0 4px 12px #00000020' }}>{name[0]}</Avatar>
+            <Avatar src={ogSrc || undefined} variant="rounded" sx={{ width: 58, height: 58, borderRadius: '16px', bgcolor: tint, color: '#fff', fontSize: 24, fontWeight: 600, border: '1px solid #ffffff20', boxShadow: '0 4px 12px #00000020' }}>{name[0]}</Avatar>
             <Box sx={{ flex: 1, minWidth: 0 }}>
               <Stack direction="row" spacing={0.75} alignItems="center">
                 <Typography noWrap sx={{ fontWeight: 700, fontSize: 19, letterSpacing: '-0.4px' }}>{name}</Typography>
@@ -130,17 +130,17 @@ const GovernanceDirectoryCardView = React.memo(function GovernanceDirectoryCardV
                 <Typography variant="caption" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, color: '#8ee5c6', fontWeight: 600, fontSize: 11, bgcolor: '#64dfb110', borderRadius: '6px', px: 1, py: 0.5 }}>
                   <HowToVoteIcon sx={{ fontSize: 13 }} />{activity.count} recent proposal{activity.count === 1 ? '' : 's'}
                 </Typography>
-                {activity.latestAt > 0 && <Typography variant="caption" sx={{ color: '#8c9daf', fontSize: 10 }}>{new Date(activity.latestAt * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</Typography>}
+                {activity.latestAt > 0 && <Typography variant="caption" sx={{ color: '#8c9daf', fontSize: 12 }}>{new Date(activity.latestAt * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</Typography>}
               </Stack>
               {(activity.proposals || []).map((proposal: any, index: number) => {
                 const address = proposal.pubkey?.toBase58?.() || String(proposal.pubkey);
                 return <Box key={address} component={Link} to={`/proposal/${item.governanceAddress}/${address}`} sx={{
                   display: 'flex', alignItems: 'center', gap: 1.25, py: 1.5,
                   borderTop: index ? '1px solid #ffffff0b' : 'none', textDecoration: 'none', color: '#dce6f0',
-                  '&:hover': { color: '#a2efd3', '& .proposal-arrow': { background: '#64dfb120', color: '#a2efd3' } },
+                  '&:hover': { color: 'var(--gov-highlight)', '& .proposal-arrow': { background: '#8b7cff28', color: 'var(--gov-highlight)' } },
                 }}>
                   <Typography aria-hidden="true" sx={{ color: '#688095', fontSize: 10, fontFamily: 'monospace', alignSelf: 'flex-start', pt: 0.5 }}>{String(index + 1).padStart(2, '0')}</Typography>
-                  <Typography variant="body2" sx={{ flex: 1, fontSize: 13, lineHeight: 1.6, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{proposal.account?.name || proposal.name || 'View proposal'}</Typography>
+                  <Typography variant="body2" sx={{ flex: 1, fontSize: 14, lineHeight: 1.55, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{proposal.account?.name || proposal.name || 'View proposal'}</Typography>
                   <Box className="proposal-arrow" aria-hidden="true" sx={{ display: 'grid', placeItems: 'center', width: 26, height: 26, flexShrink: 0, borderRadius: '50%', color: '#8b9eae', background: '#ffffff05' }}>↗</Box>
                 </Box>;
               })}
@@ -151,7 +151,7 @@ const GovernanceDirectoryCardView = React.memo(function GovernanceDirectoryCardV
           ) : null}
         </Box>
         <Box sx={{ position: 'relative', px: 2.5, pb: 2.25, pt: 1 }}>
-          <Box component={Link} to={"/dao/" + item.governanceAddress} sx={{ px: 1.5, py: 1, minHeight: 42, borderRadius: '10px', border: '1px solid #ffffff0e', background: '#ffffff04', display: 'flex', alignItems: 'center', justifyContent: 'space-between', textDecoration: 'none', color: '#b6ecd5', fontSize: 12, fontWeight: 600, '&:hover': { color: '#e8fff5', background: '#64dfb114', borderColor: '#64dfb130' } }}>
+          <Box component={Link} to={"/dao/" + item.governanceAddress} sx={{ px: 1.5, py: 1, minHeight: 42, borderRadius: '10px', border: '1px solid #ffffff0e', background: '#8b7cff10', display: 'flex', alignItems: 'center', justifyContent: 'space-between', textDecoration: 'none', color: 'var(--gov-highlight)', fontSize: 12, fontWeight: 600, '&:hover': { color: '#fff', background: '#8b7cff24', borderColor: '#8b7cff60' } }}>
             <span>Explore DAO</span><span aria-hidden="true">→</span>
           </Box>
         </Box>

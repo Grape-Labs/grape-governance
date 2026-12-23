@@ -5247,15 +5247,14 @@ export function GovernanceProposalV2View(props: any){
     const detailsEmbedHeight = isMobile ? 420 : isTablet ? 560 : 750;
     const votesTableHeight = isMobile ? 460 : isTablet ? 540 : 600;
     const panelSx = {
-        background: 'linear-gradient(180deg, rgba(19,27,42,0.88) 0%, rgba(11,17,28,0.92) 100%)',
+        background: 'var(--gov-panel)',
         border: '1px solid rgba(255,255,255,0.1)',
         borderRadius: '16px',
         boxShadow: '0 10px 30px rgba(0,0,0,0.22)',
-        backdropFilter: 'blur(18px)',
     };
     const heroPanelSx = {
         ...panelSx,
-        background: 'rgba(18,25,38,0.9)',
+        background: 'linear-gradient(115deg, #8b7cff12, transparent 65%), var(--gov-panel)',
     };
     const softActionButtonSx = {
         borderRadius: "10px",
@@ -5285,17 +5284,18 @@ export function GovernanceProposalV2View(props: any){
         px: 0,
         py: 0,
         borderRadius: 0,
-        fontSize: '0.62rem',
+        fontSize: '0.75rem',
+        fontWeight: 700,
         letterSpacing: 0.35,
         textTransform: 'uppercase',
-        color: 'rgba(180,192,208,0.8)',
+        color: 'var(--gov-highlight)',
         border: 'none',
         background: 'transparent',
     };
     const sidebarSectionCardSx = {
         borderRadius: '12px',
-        border: '1px solid rgba(255,255,255,0.08)',
-        bgcolor: 'rgba(9,14,24,0.42)',
+        border: '1px solid var(--gov-line)',
+        bgcolor: 'var(--gov-panel)',
         overflow: 'hidden',
     };
     const sidebarSectionHeaderSx = {
@@ -5306,19 +5306,19 @@ export function GovernanceProposalV2View(props: any){
     const sidebarSectionTitleSx = {
         ...sectionLabelSx,
         color: 'rgba(224,232,242,0.92)',
-        fontSize: '0.66rem',
+        fontSize: '0.75rem',
         letterSpacing: 0.55,
     };
     const sidebarSectionSubtitleSx = {
         mt: 0.35,
         fontSize: '0.74rem',
         lineHeight: 1.45,
-        color: 'rgba(154,168,188,0.72)',
+        color: 'var(--gov-muted)',
     };
     const sidebarSectionDividerSx = {
         borderColor: 'rgba(255,255,255,0.08)',
     };
-    const timelineAccent = 'rgba(61, 167, 255, 0.96)';
+    const timelineAccent = 'var(--gov-info)';
     const createdAt = toPositiveUnix(thisitem?.account?.draftAt);
     const votingStartedAt =
         toPositiveUnix(thisitem?.account?.votingAt) ??
@@ -5514,7 +5514,9 @@ export function GovernanceProposalV2View(props: any){
         }).format(Number.isFinite(value) ? value : 0);
     const voteSummaryPanelSx = {
         ...panelSx,
-        background: 'linear-gradient(180deg, rgba(17,24,38,0.94) 0%, rgba(11,17,27,0.96) 100%)',
+        fontVariantNumeric: 'tabular-nums',
+        fontFamily: 'var(--gov-font)',
+        '& .MuiTypography-root': { fontFamily: 'inherit' },
         border: '1px solid rgba(255,255,255,0.08)',
         boxShadow: '0 14px 34px rgba(0,0,0,0.22)',
     };
@@ -5885,8 +5887,16 @@ export function GovernanceProposalV2View(props: any){
 
 	            <Box sx={{ textAlign: "left" }}>
 
-              <Box sx={{ ...voteSummaryPanelSx, p: { xs: 0.95, sm: 1.05 }, mb: 0.45 }}>
-                <Typography sx={{ ...sectionLabelSx, mb: 0.55 }}>Voting Snapshot</Typography>
+              <Box sx={{ ...voteSummaryPanelSx, p: { xs: 1.5, sm: 2.25 }, mb: 1.5 }}>
+                <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1} sx={{ mb: 1.5 }}>
+                  <Typography component="h2" sx={{ fontSize: 18, fontWeight: 700, color: 'var(--gov-text)' }}>Voting Snapshot</Typography>
+                  {resolvedEndsAt && (votingCompletedAt || thisitem.account?.state === 2) && (
+                    <Typography component="time" dateTime={moment.unix(resolvedEndsAt).toISOString()}
+                      sx={{ fontSize: 13, color: 'var(--gov-highlight)', bgcolor: '#8b7cff15', borderRadius: '8px', px: 1.25, py: 0.75 }}>
+                      {votingCompletedAt ? 'Voting ended' : 'Scheduled end'} · {moment.unix(resolvedEndsAt).format('MMM D, YYYY · HH:mm [UTC]Z')}
+                    </Typography>
+                  )}
+                </Stack>
 
                 {isMultiChoiceProposal && (
                   <Box
@@ -6012,23 +6022,23 @@ export function GovernanceProposalV2View(props: any){
                     <Box
                       sx={{
                         display: 'grid',
-                        gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 2fr) minmax(0, 1fr)' },
-                        gap: 0.85,
+                        gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))' },
+                        gap: 1.5,
                         width: '100%',
                       }}
                     >
                       <Box>
-                        <Box sx={{ borderRadius: '16px', border: '1px solid rgba(255,255,255,0.08)', bgcolor: 'rgba(255,255,255,0.035)', px: 1, py: 0.95, height: '100%' }}>
+                        <Box sx={{ borderRadius: '16px', border: '1px solid var(--gov-line)', bgcolor: 'var(--gov-raised)', p: 2, height: '100%' }}>
                           <Typography variant="subtitle2" sx={{ color: 'rgba(234,243,252,0.96)' }}>
                             Vote split
                           </Typography>
-                          <Typography variant="caption" sx={{ color: 'rgba(180,192,208,0.76)' }}>
-                            For versus against across currently cast votes
+                          <Typography variant="caption" sx={{ color: 'var(--gov-muted)' }}>
+                            {totalCastUi > 0 ? 'Share of For and Against votes' : 'No For or Against votes yet'}
                           </Typography>
                           <Box
                             sx={{
-                              mt: 0.75,
-                              height: 10,
+                              mt: 1.5,
+                              height: 12,
                               borderRadius: 999,
                               overflow: 'hidden',
                               border: '1px solid rgba(255,255,255,0.08)',
@@ -6036,7 +6046,7 @@ export function GovernanceProposalV2View(props: any){
                               position: 'relative',
                             }}
                           >
-                            <Box sx={{ position: 'absolute', inset: 0, bgcolor: 'rgba(236,112,99,0.92)' }} />
+                            <Box sx={{ position: 'absolute', inset: 0, bgcolor: totalCastUi > 0 ? 'var(--gov-against)' : 'transparent' }} />
                             <Box
                               sx={{
                                 position: 'absolute',
@@ -6044,7 +6054,7 @@ export function GovernanceProposalV2View(props: any){
                                 top: 0,
                                 bottom: 0,
                                 width: `${Math.max(0, Math.min(forPct, 100))}%`,
-                                bgcolor: 'rgba(82,190,128,0.98)',
+                                bgcolor: 'var(--gov-for)',
                               }}
                             />
                           </Box>
@@ -6059,20 +6069,27 @@ export function GovernanceProposalV2View(props: any){
                         </Box>
                       </Box>
                       <Box>
-                        <Box sx={{ borderRadius: '16px', border: '1px solid rgba(255,255,255,0.08)', bgcolor: 'rgba(255,255,255,0.035)', px: 1, py: 0.95, height: '100%' }}>
+                        <Box sx={{ borderRadius: '16px', border: '1px solid var(--gov-line)', bgcolor: 'var(--gov-raised)', p: 2, height: '100%' }}>
                           <Typography variant="subtitle2" sx={{ color: 'rgba(234,243,252,0.96)' }}>
                             Approval progress
                           </Typography>
-                          <Typography variant="caption" sx={{ color: 'rgba(180,192,208,0.76)' }}>
-                            For votes compared with the approval threshold
+                          <Typography variant="caption" sx={{ color: 'var(--gov-muted)' }}>
+                            {approvalProgressPct === null ? 'Approval target pending' : approvalThresholdReached
+                              ? 'Approval threshold reached'
+                              : `${Math.floor(approvalProgressPct * 10) / 10}% of approval target`}
                           </Typography>
                           <Box
+                            role="progressbar"
+                            aria-label="Progress toward approval threshold"
+                            aria-valuenow={approvalProgressPct ?? undefined}
+                            aria-valuetext={approvalProgressPct === null ? 'Target pending' : undefined}
                             sx={{
-                              mt: 0.75,
-                              height: 10,
+                              mt: 1.5,
+                              height: 12,
                               borderRadius: 999,
                               overflow: 'hidden',
-                              border: '1px solid rgba(255,255,255,0.08)',
+                              borderRight: approvalProgressPct !== null ? '3px solid var(--gov-text)' : undefined,
+
                               bgcolor: 'rgba(255,255,255,0.06)',
                             }}
                           >
@@ -6082,17 +6099,17 @@ export function GovernanceProposalV2View(props: any){
                                 width: `${Math.max(0, Math.min(approvalProgressPct || 0, 100))}%`,
                                 borderRadius: 999,
                                 background: isCurrentlyPassing
-                                  ? 'linear-gradient(90deg, rgba(82,190,128,0.98) 0%, rgba(134,239,172,0.98) 100%)'
-                                  : 'linear-gradient(90deg, rgba(74,167,255,0.98) 0%, rgba(130,211,255,0.98) 100%)',
+                                  ? 'linear-gradient(90deg, var(--gov-for) 0%, rgba(134,239,172,0.98) 100%)'
+                                  : 'linear-gradient(90deg, var(--gov-accent) 0%, var(--gov-info) 100%)',
                               }}
                             />
                           </Box>
                           <Stack direction="row" justifyContent="space-between" sx={{ mt: 0.55 }}>
-                            <Typography variant="caption" sx={{ color: 'rgba(194,205,222,0.76)' }}>
+                            <Typography variant="caption" sx={{ color: 'var(--gov-muted)' }}>
                               {formatMetricValue(forUi)} For
                             </Typography>
-                            <Typography variant="caption" sx={{ color: 'rgba(194,205,222,0.76)' }}>
-                              {totalQuorum ? `${formatMetricValue(Number(totalQuorum))} target` : 'Target pending'}
+                            <Typography variant="caption" sx={{ color: 'var(--gov-muted)' }}>
+                              {approvalProgressPct !== null ? `${formatMetricValue(Number(totalQuorum))} target` : '—'}
                             </Typography>
                           </Stack>
                           {totalQuorum && (
