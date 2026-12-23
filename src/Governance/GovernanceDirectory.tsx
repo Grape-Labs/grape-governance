@@ -6,6 +6,7 @@ import {
   Chip,
   Divider,
   Fab,
+  Skeleton,
   Fade,
   Grid,
   InputAdornment,
@@ -896,7 +897,7 @@ export function GovernanceDirectoryView(props: Props) {
       <Box
         sx={{
           mt: { xs: 1, md: 2 },
-          background: 'radial-gradient(ellipse at 50% 0%, #172c3d 0, transparent 55%), #0b111c',
+          background: 'radial-gradient(ellipse at 0% 0%, #8b7cff16, transparent 48%), var(--gov-canvas)',
           color: '#a6b3c7',
           borderRadius: '20px',
           p: { xs: 3, md: 5 },
@@ -907,7 +908,11 @@ export function GovernanceDirectoryView(props: Props) {
         <Typography variant="body2" sx={{ mb: 1 }}>
           Loading Governance Directory...
         </Typography>
-        <LinearProgress color="inherit" />
+        <Box aria-hidden="true" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', lg: 'repeat(3, 1fr)' }, gap: 2, mt: 3 }}>
+          {Array.from({ length: 6 }, (_, index) => (
+            <Skeleton key={index} variant="rounded" height={220} sx={{ bgcolor: 'var(--gov-panel)', borderRadius: '20px', '@media (prefers-reduced-motion: reduce)': { animation: 'none' } }} />
+          ))}
+        </Box>
       </Box>
     );
   }
@@ -920,41 +925,49 @@ export function GovernanceDirectoryView(props: Props) {
         mt: { xs: 1, md: 2 },
         borderRadius: { xs: '16px', md: '24px' },
         p: { xs: 2, sm: 3, md: 5 },
-        background: 'radial-gradient(ellipse at 50% 0%, #172c3d 0, transparent 55%), #0b111c',
-        color: '#edf2fa',
-        fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+        background: 'radial-gradient(ellipse at 0% 0%, #8b7cff16, transparent 48%), var(--gov-canvas)',
+        color: 'var(--gov-text)',
+        fontFamily: 'var(--gov-font)',
         '& > *': { maxWidth: '1160px', mx: 'auto' },
         '& .MuiTypography-root, & .MuiButton-root, & .MuiInputBase-root': { fontFamily: 'inherit' },
         '& .MuiOutlinedInput-root': { borderRadius: '10px', background: '#ffffff04' },
         '& .MuiOutlinedInput-notchedOutline': { borderColor: '#ffffff26' },
         '& .MuiButton-root': { textTransform: 'none' },
-        '& a:focus-visible, & button:focus-visible': { outline: '2px solid #85caff', outlineOffset: 3 },
+        '& a:focus-visible, & button:focus-visible': { outline: '2px solid var(--gov-info)', outlineOffset: 3 },
       }}
     >
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ xs: 'flex-start', sm: 'center' }} justifyContent="space-between" sx={{ mb: 2.5 }}>
         <Box>
-          <Typography variant="overline" sx={{ color: '#a6b3c7', letterSpacing: 2.5, fontSize: 11, fontWeight: 700 }}>GOVERNANCE / SOLANA</Typography>
-          <Typography component="h1" sx={{ fontSize: { xs: 28, sm: 34 }, fontWeight: 700, letterSpacing: -1, lineHeight: 1.2, mt: 0.5 }}>Your DAOs. <Box component="span" sx={{ color: '#91a9bf' }}>Your next decision.</Box></Typography>
-          <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.75 }}>Explore communities, review proposals, and take part.</Typography>
+          <Typography variant="overline" sx={{ color: '#a6b3c7', letterSpacing: 2.5, fontSize: 11, fontWeight: 700 }}>SOLANA GOVERNANCE</Typography>
+          <Typography component="h1" sx={{ fontSize: { xs: 32, sm: 44 }, fontWeight: 700, letterSpacing: -1, lineHeight: 1.2, mt: 0.5 }}>DAO <Box component="span" sx={{ color: 'var(--gov-highlight)' }}>directory</Box></Typography>
+          <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.75 }}>Find a community or jump straight into its latest proposals.</Typography>
         </Box>
         <CreateSplGovernanceDaoButton />
       </Stack>
-      <Stack direction="row" spacing={3} useFlexGap flexWrap="wrap" sx={{ mb: 2.5, color: 'text.secondary' }}>
-        <Typography variant="body2"><strong style={{ color: '#eef4fa' }}>{summary.daos.toLocaleString()}</strong> DAOs in directory</Typography>
-        <Typography variant="body2"><strong style={{ color: '#eef4fa' }}>{summary.verified.toLocaleString()}</strong> verified</Typography>
-      </Stack>
-      <Box sx={{ width: '100%', mb: 1.5, textAlign: 'center' }}>
+      <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', m: 0, mb: 1.25, py: 2, bgcolor: 'var(--gov-panel)', border: '1px solid var(--gov-line)', borderRadius: '16px' }}>
+        {[
+          { label: 'DAOs', value: summary.daos, color: 'var(--gov-text)' },
+          { label: 'Verified', value: summary.verified, color: 'var(--gov-info)' },
+          { label: 'With recent proposals', value: recentProposals.length ? sortedGovernances.filter(item => item.recentActivity).length : null, color: 'var(--gov-highlight)' },
+        ].map(({ label, value, color }) => (
+          <Box key={label} sx={{ display: 'flex', flexDirection: 'column-reverse', justifyContent: 'flex-end', px: { xs: 1.25, sm: 3 }, '& + &': { borderLeft: '1px solid var(--gov-line)' } }}>
+            <Typography component="dt" sx={{ fontSize: { xs: 12, sm: 14 }, color: 'var(--gov-muted)', lineHeight: 1.35 }}>{label}</Typography>
+            <Typography component="dd" sx={{ m: 0, mb: 0.5, fontSize: { xs: 23, sm: 30 }, fontWeight: 700, lineHeight: 1.15, color }}>{value?.toLocaleString() ?? '—'}</Typography>
+          </Box>
+        ))}
+      </Box>
+      <Box sx={{ mb: 2.5 }}>
         <Typography component="span" variant="caption" role="status" aria-live="polite"
-          sx={{ color: '#89a8bd', fontSize: 11, lineHeight: 1.5 }}>
+          sx={{ color: 'var(--gov-muted)', fontSize: 12, lineHeight: 1.5 }}>
           {activityStatus}
         </Typography>
       </Box>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems="center" sx={{ mb: 2.5 }}>
-        <TextField fullWidth size="small" placeholder="Find a DAO" value={searchFilter}
+      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems="center" sx={{ mb: 2.5 }}>
+        <TextField fullWidth size="small" placeholder="Search by DAO name or address" value={searchFilter}
           onChange={event => setSearchFilter(event.target.value)}
           inputProps={{ 'aria-label': 'Search DAOs' }}
           InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> }} />
-        <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap" sx={{ flexShrink: 0, width: { xs: '100%', sm: 'auto' } }}>
+        <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap" sx={{ flexShrink: 0, width: { xs: '100%', md: 'auto' } }}>
           <Chip icon={<VerifiedIcon />} label="Verified" variant={filterVerified ? 'filled' : 'outlined'}
             color={filterVerified ? 'primary' : 'default'} onClick={() => setFilterVerified(value => !value)} />
           <ToggleButtonGroup exclusive size="small" value={viewMode} onChange={(_, mode) => mode && setViewMode(mode)}>

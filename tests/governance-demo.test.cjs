@@ -54,6 +54,8 @@ const rows = [
   },
 ];
 loaded.require = function (id) {
+  if (id === "../GovernancePower") return ({ compact, governanceAddress }) =>
+    compact && governanceAddress === realm ? React.createElement("p", null, "Own power 100 · Delegated to you 200") : null;
   if (id === "./useCouncilDelegation") return { useCouncilDelegation: () => ({ allowed: councilAllowed }) };
   if (id.endsWith(".css")) return {};
   if (id === "../../utils/grapeTools/Explorer") return { default: () => null, __esModule: true };
@@ -134,7 +136,7 @@ loaded.require = function (id) {
           ],
           hasVoted: true,
           hasVotedSide: "yes",
-          approval: { progress: 100, target: "100", passing: true, surplus: "23", remaining: "0" },
+          approval: { progress: 100, thresholdReached: true, target: "100", passing: true, surplus: "23", remaining: "0" },
           instructionCount: 2,
           assetSummary: [
             { mint: "grape-mint", name: "GRAPE", amount: 100, recipients: 1 },
@@ -151,11 +153,6 @@ loaded.require = function (id) {
             "p",
             null,
             "Loaded Gist proposal text"
-          ),
-          power: React.createElement(
-            "p",
-            null,
-            "Own power 100 · Delegated to you 200"
           ),
           forVotes: "123",
           againstVotes: "45",
@@ -184,6 +181,8 @@ test("loads actual realm proposals, prioritizes active votes, and preserves the 
       await screen.findByRole("heading", { name: "Grape community grant" })
     );
     assert.ok(screen.getByText("100 target"));
+    const target = screen.getByText("Target reached");
+    assert.ok(target.compareDocumentPosition(screen.getByText("Loaded Gist proposal text")) & Node.DOCUMENT_POSITION_FOLLOWING);
     const timeline = screen.getByRole("list", { name: "Proposal timeline" });
     assert.equal(timeline.querySelectorAll("time").length, 4);
     assert.ok(timeline.textContent.includes("Cool off"));
