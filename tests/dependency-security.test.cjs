@@ -10,6 +10,7 @@ const entries = lock.split('\n\n').flatMap(block => {
 });
 test('reported vulnerable dependencies stay patched or absent', () => {
   const ranges = {
+    domutils: '>=2.8.0 <4.1.0',
     unzipper: '<0.12.5',
     'websocket-driver': '<0.8.1',
     tar: '<7.5.23', '@solana/web3.js': '<1.98.4', 'gh-pages': '<5.0.0',
