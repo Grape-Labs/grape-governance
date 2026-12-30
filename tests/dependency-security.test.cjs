@@ -10,6 +10,16 @@ const entries = lock.split('\n\n').flatMap(block => {
 });
 test('reported vulnerable dependencies stay patched or absent', () => {
   const ranges = {
+    'react-router': '>=6 <6.30.6', diff: '>=3 <3.5.1 || >=4 <4.0.4 || >=5 <5.2.2',
+    lodash: '>=4 <4.18.0', 'lodash-es': '>=4 <4.18.0', ajv: '>=7.0.0-alpha.0 <8.18.0',
+    'bn.js': '<4.12.3 || >=5 <5.2.3',
+    minimatch: '>=3 <3.1.4 || >=4 <4.2.5 || >=5 <5.1.8 || >=9 <9.0.7 || >=11 <11.0.5',
+    underscore: '<1.13.8', 'socket.io-parser': '>=4 <4.2.6', flatted: '<3.4.2',
+    yaml: '>=1 <1.10.3', 'path-to-regexp': '<0.1.13', '@stablelib/ed25519': '<=2.0.2',
+    'i18next-http-backend': '<3.0.5', 'protobufjs-cli': '<1.2.1', '@tootallnate/once': '<2.0.1',
+    'js-cookie': '<3.0.7', uuid: '<11.1.1', sigstore: '<4.1.1', 'shell-quote': '<1.9.0',
+    pacote: '>=11.2.7 <21.5.1', toml: '<4.2.0', 'csv-parse': '<7.0.2',
+    moment: '>=2.29.2 <2.31.0', 'file-type': '>=13 <21.3.1',
     domutils: '>=2.8.0 <4.1.0',
     unzipper: '<0.12.5',
     'websocket-driver': '<0.8.1',
@@ -36,6 +46,17 @@ test('reported vulnerable dependencies stay patched or absent', () => {
     if (ranges[name]) assert.equal(semver.satisfies(version, ranges[name]), false, `${name}@${version}`);
   }
 });
+test('upgraded dependencies retain the APIs used by SDKs and tools', async () => {
+  const uuid = require('uuid');
+  assert.ok(uuid.validate(uuid.v4()));
+  assert.equal(require('toml').parse('[provider]\ncluster = "localnet"').provider.cluster, 'localnet');
+  assert.equal(typeof require('js-cookie').get, 'function');
+  const {fileTypeFromBuffer} = await import('file-type');
+  assert.equal((await fileTypeFromBuffer(Buffer.from('GIF89a'))).ext, 'gif');
+  const parse = require('node:util').promisify(require('csv').parse);
+  assert.deepEqual(await parse('a,b\n1,2'), [['a', 'b'], ['1', '2']]);
+});
+
 test('CommonJS decoder handles valid, malformed, and adversarial input', {timeout: 3000}, () => {
   const decode = require('../vendor/decode-uri-component/index.cjs');
   assert.equal(decode('%E2%9C%93'), '✓');
